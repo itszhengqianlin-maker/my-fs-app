@@ -1,129 +1,105 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <meta charset="utf-8">
-    <title>2026九宫飞星AR诊断</title>
-    <script src="https://unpkg.com/ml5@latest/dist/ml5.min.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI风水实时探测 - 2026版</title>
     <style>
-        .warning-flash { animation: flash 0.4s infinite; border: 8px solid #ef4444 !important; }
-        @keyframes flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+        body { margin: 0; overflow: hidden; background: #000; font-family: "Microsoft YaHei", sans-serif; }
+        #video { width: 100%; height: 100vh; object-fit: cover; }
+        #canvas { display: none; } /* 隐藏后台计算的画布 */
+        /* 屏幕中心的准星 */
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 40px; height: 40px; border: 2px solid rgba(255,255,255,0.8); transform: translate(-50%, -50%); border-radius: 50%; z-index: 10; }
+        #crosshair::after { content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; background: white; transform: translate(-50%, -50%); border-radius: 50%; }
+        /* 顶部信息栏 */
+        #info { position: absolute; top: 20px; left: 20px; color: #0f0; background: rgba(0,0,0,0.7); padding: 10px; border-radius: 8px; font-size: 12px; z-index: 20; }
+        /* 底部警告框 */
+        #tip-box { position: absolute; bottom: 40px; left: 5%; width: 90%; background: rgba(231, 76, 60, 0.95); color: white; padding: 20px; border-radius: 15px; display: none; text-align: center; box-shadow: 0 5px 15px rgba(0,0,0,0.3); z-index: 30; }
+        #auth-btn { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 15px 35px; background: #c0392b; color: white; border: none; border-radius: 30px; font-size: 18px; z-index: 100; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
     </style>
 </head>
-<body class="bg-black text-white overflow-hidden">
-    <video id="video" width="100%" height="100%" autoplay playsinline style="position:fixed; top:0; left:0; object-fit: cover; opacity: 0.7;"></video>
-    <canvas id="colorCanvas" style="display:none;"></canvas>
-
-    <div class="fixed top-0 w-full p-4 z-20 bg-gradient-to-b from-black/80 to-transparent">
-        <div id="dirBadge" class="inline-block px-4 py-1 rounded-full border border-amber-500 bg-black/60">
-            <span id="headingText" class="text-amber-500 font-bold text-lg">点击屏幕开启罗盘</span>
-        </div>
-    </div>
-
-    <div class="fixed inset-0 flex items-center justify-center z-10 pointer-events-none">
-        <div id="scanReticle" class="w-64 h-64 border-2 border-white/20 rounded-3xl transition-all duration-300"></div>
-    </div>
-
-    <div id="diagBox" class="fixed bottom-8 left-1/2 -translate-x-1/2 w-[90%] bg-slate-900/95 p-5 rounded-3xl border-2 border-amber-500 hidden z-30">
-        <h2 id="posTitle" class="text-amber-500 text-xl font-black mb-1"></h2>
-        <p id="starName" class="text-xs text-slate-400 mb-3 uppercase tracking-widest"></p>
-        <div class="bg-black/40 p-3 rounded-xl border border-white/10 mb-4">
-            <p id="dangerDesc" class="text-sm leading-relaxed text-slate-200"></p>
-        </div>
-        <div class="flex gap-2 text-xs">
-            <div class="flex-1 bg-amber-600/20 text-amber-500 p-2 rounded-lg border border-amber-600/30">
-                <strong>建议放置：</strong><br><span id="suggestText"></span>
-            </div>
-        </div>
-    </div>
+<body>
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div id="crosshair"></div>
+    <div id="info">正在准备探测仪...</div>
+    <div id="tip-box"></div>
+    <button id="auth-btn" onclick="startApp()">开启 AI 视觉探测</button>
 
     <script>
         const video = document.getElementById('video');
-        const headingText = document.getElementById('headingText');
-        const diagBox = document.getElementById('diagBox');
-        const scanReticle = document.getElementById('scanReticle');
-        const canvas = document.getElementById('colorCanvas');
-        const ctx = canvas.getContext('2d');
-
-        // 九宫格核心逻辑数据 [来自你的截屏]
-        const fsData = {
-            "西": { star: "3碧禄存星 (木)", warn: "2026年属木的三碧星飞入，正西方有绿植或绿色物品容易引发口舌之争。忌火，动则要化解。", suggest: "金属、圆点金属摆件", dangerKeywords: ['plant', 'green', 'red'] },
-            "东南": { star: "9紫右弼星 (火)", warn: "喜庆之位，水生木生火。但此处万万不能有金，否则火金相克。", suggest: "蓝色花瓶、水培植物", dangerKeywords: ['metal', 'gold', 'silver'] },
-            "南": { star: "5黄廉贞星 (土)", warn: "能量太旺。火过旺就不稳，忌大面积红色。如果刚好是气口，需防范。", suggest: "用金泄耗、铜风铃", dangerKeywords: ['red'] },
-            "西北": { star: "2黑巨门星 (土)", warn: "病符位。不能有土火，宜静不宜动。属狗猪龙者尤甚，忌放水。", suggest: "金属物件、凹进去的聚宝盆", dangerKeywords: ['red', 'earth', 'fire'] },
-            "中": { star: "1白贪狼星 (水)", warn: "通关为生。此处不能有木，否则泄耗脾胃水气。建议增加金气。", suggest: "金属盆放小米粥、黑曜石", dangerKeywords: ['plant', 'wood'] },
-            "东北": { star: "4绿文曲星 (木)", warn: "不能有金。宜红色、植物。红色不要比绿色多，木太旺克土。", suggest: "红盆富贵竹、挂中国结", dangerKeywords: ['metal'] }
-        };
-
-        let classifier;
+        const canvas = document.getElementById('canvas');
+        const info = document.getElementById('info');
+        const tipBox = document.getElementById('tip-box');
+        const authBtn = document.getElementById('auth-btn');
         let currentHeading = 0;
 
-        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(s => {
-            video.srcObject = s;
-            classifier = ml5.imageClassifier('MobileNet', video, () => { analyze(); });
-        });
-
-        window.addEventListener('click', () => {
-            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-                DeviceOrientationEvent.requestPermission().then(s => { if(s==='granted') window.addEventListener('deviceorientation', updateDir); });
-            } else { window.addEventListener('deviceorientation', updateDir); }
-        });
-
-        function updateDir(e) {
-            currentHeading = e.webkitCompassHeading || (360 - e.alpha);
-            let dir = getDir(currentHeading);
-            headingText.innerText = `📍 ${dir}方位 (${Math.round(currentHeading)}°)`;
-        }
-
-        function getDir(h) {
-            if (h >= 247 && h < 293) return "西";
-            if (h >= 112 && h < 157) return "东南";
-            if (h >= 157 && h < 202) return "南";
-            if (h >= 292 && h < 337) return "西北";
-            if (h >= 45 && h < 90) return "东北"; // 简化版逻辑
-            return "旋转寻找特定方位";
-        }
-
-        function analyze() {
-            let dir = getDir(currentHeading);
-            let data = fsData[dir];
-
-            if (data && classifier) {
-                classifier.classify((err, results) => {
-                    let label = results[0].label.toLowerCase();
-                    let redRatio = getRedRatio();
-                    
-                    // 检查是否触发禁忌
-                    let triggered = data.dangerKeywords.some(k => label.includes(k)) || (data.dangerKeywords.includes('red') && redRatio > 0.08);
-
-                    if (triggered) {
-                        showDiag(dir, data);
-                    } else {
-                        diagBox.classList.add('hidden');
-                        scanReticle.classList.remove('warning-flash');
-                    }
-                    analyze();
-                });
-            } else {
-                setTimeout(analyze, 500);
+        async function startApp() {
+            authBtn.style.display = 'none';
+            try {
+                // 1. 获取摄像头
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                video.srcObject = stream;
+                
+                // 2. 获取方位权限 (iOS)
+                if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    const res = await DeviceOrientationEvent.requestPermission();
+                    if (res === 'granted') window.addEventListener('deviceorientation', updateDirection);
+                } else {
+                    window.addEventListener('deviceorientation', updateDirection);
+                }
+                
+                // 3. 启动视觉分析循环
+                requestAnimationFrame(analyzeVisuals);
+            } catch (err) {
+                alert("请允许摄像头和方位权限以启动探测");
             }
         }
 
-        function showDiag(dir, data) {
-            document.getElementById('posTitle').innerText = `${dir}方：${data.star}`;
-            document.getElementById('dangerDesc').innerText = data.warn;
-            document.getElementById('suggestText').innerText = data.suggest;
-            diagBox.classList.remove('hidden');
-            scanReticle.classList.add('warning-flash');
+        function updateDirection(e) {
+            currentHeading = e.webkitCompassHeading || (360 - e.alpha);
         }
 
-        function getRedRatio() {
-            canvas.width = 50; canvas.height = 50;
-            ctx.drawImage(video, 0, 0, 50, 50);
-            const d = ctx.getImageData(0, 0, 50, 50).data;
-            let r = 0;
-            for (let i = 0; i < d.length; i += 4) { if (d[i] > 150 && d[i+1] < 100) r++; }
-            return r / 2500;
+        function analyzeVisuals() {
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                const ctx = canvas.getContext('2d');
+                canvas.width = 100; // 降低分辨率提高性能
+                canvas.height = (video.videoHeight / video.videoWidth) * 100;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                // 采样中心点的颜色
+                const pixel = ctx.getImageData(canvas.width/2, canvas.height/2, 1, 1).data;
+                const r = pixel[0], g = pixel[1], b = pixel[2];
+                
+                // --- 核心逻辑 ---
+                // 方位判断：正西 247.5 - 292.5
+                const isWest = (currentHeading >= 240 && currentHeading <= 300);
+                // 颜色判断：G比R和B高出一定比例视为绿色
+                const isGreen = (g > r * 1.2 && g > b * 1.1 && g > 50);
+                // 颜色判断：R比G和B高出一定比例视为红色
+                const isRed = (r > g * 1.5 && r > b * 1.5 && r > 50);
+
+                info.innerHTML = `方位: ${Math.round(currentHeading)}° | 探测色: R:${r} G:${g} B:${b}`;
+
+                if (isWest) {
+                    if (isGreen) {
+                        showTip("⚠️ 警告：检测到正西方有【绿色/绿植】！<br>2026年三碧木星飞入兑金宫。木气过旺易引发口舌争斗，建议移走或在此摆放圆形金属物品。");
+                    } else if (isRed) {
+                        showTip("⚠️ 警告：检测到正西方有【红色物品】！<br>西方属金，红色属火。火克金，对家中少女不利，且易引发身体呼吸系统不适，建议移走。");
+                    } else {
+                        showTip("📍 当前正处于正西方位<br>2026年建议摆放【乾金】摆件（如圆形金属、铜钱）来催旺财运。", "#2c3e50");
+                    }
+                } else {
+                    tipBox.style.display = 'none';
+                }
+            }
+            requestAnimationFrame(analyzeVisuals);
+        }
+
+        function showTip(text, bgColor = "rgba(231, 76, 60, 0.95)") {
+            tipBox.innerHTML = text;
+            tipBox.style.background = bgColor;
+            tipBox.style.display = 'block';
         }
     </script>
 </body>
