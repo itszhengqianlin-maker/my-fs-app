@@ -1,0 +1,134 @@
+{\rtf1\ansi\ansicpg936\cocoartf2761
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 <!DOCTYPE html>\
+<html>\
+<head>\
+    <meta charset="utf-8">\
+    <title>2026 \uc0\u39118 \u27700 \u23450 \u20301 \u22120 </title>\
+    <script src="https://unpkg.com/ml5@latest/dist/ml5.min.js"></script>\
+    <script src="https://cdn.tailwindcss.com"></script>\
+    <style>\
+        .warning-flash \{ animation: flash 0.4s infinite; border: 8px solid #ff0000 !important; box-shadow: 0 0 20px #ff0000; \}\
+        @keyframes flash \{ 0%, 100% \{ opacity: 1; \} 50% \{ opacity: 0.7; \} \}\
+        canvas \{ display: none; \}\
+    </style>\
+</head>\
+<body class="bg-black text-white overflow-hidden">\
+    <video id="video" width="100%" height="100%" autoplay playsinline style="position:fixed; top:0; left:0; object-fit: cover; opacity: 0.6;"></video>\
+    <canvas id="colorCanvas"></canvas>\
+\
+    <div class="fixed top-0 w-full p-6 z-20 text-center bg-gradient-to-b from-black to-transparent">\
+        <div id="directionRing" class="inline-block px-6 py-2 rounded-full border-2 border-amber-500 bg-black/50">\
+            <span id="headingText" class="text-amber-500 font-black tracking-widest text-xl">\uc0\u26657 \u20934 \u32599 \u30424 \u20013 ...</span>\
+        </div>\
+        <p id="subStatus" class="text-xs text-slate-400 mt-2">\uc0\u35831 \u28857 \u20987 \u23631 \u24149 \u25480 \u26435 \u26041 \u21521 \u24863 \u24212 \u22120 </p>\
+    </div>\
+\
+    <div class="fixed inset-0 flex items-center justify-center z-10 pointer-events-none">\
+        <div id="scanReticle" class="w-72 h-72 border-2 border-white/20 rounded-full flex items-center justify-center transition-all duration-500">\
+            <div id="aiPointer" class="absolute text-[10px] text-amber-500 uppercase font-mono hidden">AI \uc0\u35270 \u35273 \u20998 \u26512 \u20013 ...</div>\
+        </div>\
+    </div>\
+\
+    <div id="diagBox" class="fixed bottom-10 left-1/2 -translate-x-1/2 w-[92%] bg-red-950/90 p-6 rounded-3xl border-2 border-red-500 hidden z-30 animate-bounce">\
+        <h2 class="text-white text-xl font-bold mb-2">\uc0\u9888 \u65039  \u27491 \u35199 \'b7\u20817 \u23467 \u35686 \u25253 </h2>\
+        <p class="text-red-100 text-sm leading-relaxed mb-4">\
+            2026\uc0\u24180 \u23646 \u26408 \u30340 \u19977 \u30887 \u26143 \u39134 \u20837 \u20817 \u23467 \u65292 \u25152 \u20197 \u27491 \u35199 \u26041 \u26377 \u32511 \u26893 \u25110 \u32511 \u33394 \u29289 \u21697 \u23481 \u26131 \u24341 \u21457 \u21475 \u33292 \u20043 \u20105 \u12290 \u26816 \u27979 \u21040 \u32418 \u33394 /\u32511 \u33394 \u36829 \u21644 \u25670 \u25918 \u65292 \u35831 \u31435 \u21363 \u22788 \u29702 \u12290 \
+        </p>\
+        <button class="w-full bg-red-600 text-white py-3 rounded-2xl font-black shadow-lg shadow-red-500/50">\uc0\u26597 \u30475 \u21270 \u35299 \u26041 \u26696 </button>\
+    </div>\
+\
+    <script>\
+        const video = document.getElementById('video');\
+        const canvas = document.getElementById('colorCanvas');\
+        const ctx = canvas.getContext('2d');\
+        const headingText = document.getElementById('headingText');\
+        const diagBox = document.getElementById('diagBox');\
+        const scanReticle = document.getElementById('scanReticle');\
+        \
+        let classifier;\
+        let isWest = false;\
+\
+        // 1. \uc0\u21551 \u21160 \u30456 \u26426 \u19982 AI\
+        navigator.mediaDevices.getUserMedia(\{ video: \{ facingMode: 'environment' \} \}).then(stream => \{\
+            video.srcObject = stream;\
+            classifier = ml5.imageClassifier('MobileNet', video, () => \{ console.log('Model Ready'); \});\
+        \});\
+\
+        // 2. \uc0\u25480 \u26435 \u26041 \u21521 \u24863 \u24212 \u22120  (iOS \u24517 \u39035 \u25163 \u21160 \u35302 \u21457 )\
+        window.addEventListener('click', () => \{\
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') \{\
+                DeviceOrientationEvent.requestPermission().then(state => \{\
+                    if (state === 'granted') window.addEventListener('deviceorientation', handleOrientation);\
+                \});\
+            \} else \{\
+                window.addEventListener('deviceorientation', handleOrientation);\
+            \}\
+            document.getElementById('subStatus').innerText = "\uc0\u32599 \u30424 \u24050 \u21516 \u27493 \u65292 \u35831 \u36716 \u33267 \u27491 \u35199 ";\
+        \});\
+\
+        function handleOrientation(event) \{\
+            let heading = event.webkitCompassHeading || (360 - event.alpha);\
+            let displayDir = "";\
+            \
+            // \uc0\u21028 \u23450 \u27491 \u35199 \u26041 \u33539 \u22260  (270\u24230 \u24038 \u21491 )\
+            if (heading > 247 && heading < 293) \{\
+                isWest = true;\
+                displayDir = "\uc0\u55357 \u56525  \u27491 \u35199 \u26041 \u20301 ";\
+                headingText.classList.add('text-green-400');\
+                document.getElementById('aiPointer').classList.remove('hidden');\
+                runAIVisual(); // \uc0\u21482 \u26377 \u23545 \u20934 \u20102 \u25165 \u36305  AI\
+            \} else \{\
+                isWest = false;\
+                displayDir = getCardinal(heading);\
+                headingText.classList.remove('text-green-400');\
+                document.getElementById('aiPointer').classList.add('hidden');\
+                diagBox.classList.add('hidden');\
+                scanReticle.classList.remove('warning-flash');\
+            \}\
+            headingText.innerText = displayDir;\
+        \}\
+\
+        function getCardinal(h) \{\
+            if (h >= 337 || h < 22) return "\uc0\u27491 \u21271 \u26041 \u20301 ";\
+            if (h >= 22 && h < 67) return "\uc0\u19996 \u21271 \u26041 \u20301 ";\
+            if (h >= 67 && h < 112) return "\uc0\u27491 \u19996 \u26041 \u20301 ";\
+            if (h >= 112 && h < 157) return "\uc0\u19996 \u21335 \u26041 \u20301 ";\
+            if (h >= 157 && h < 202) return "\uc0\u27491 \u21335 \u26041 \u20301 ";\
+            if (h >= 202 && h < 247) return "\uc0\u35199 \u21335 \u26041 \u20301 ";\
+            if (h >= 292 && h < 337) return "\uc0\u35199 \u21271 \u26041 \u20301 ";\
+            return "\uc0\u27491 \u35199 \u26041 \u20301 ";\
+        \}\
+\
+        function runAIVisual() \{\
+            if (!isWest || !classifier) return;\
+\
+            classifier.classify((err, results) => \{\
+                let hasPlant = results[0].label.includes('plant');\
+                let redRatio = getRedRatio();\
+                \
+                if (hasPlant || redRatio > 0.06) \{\
+                    scanReticle.classList.add('warning-flash');\
+                    diagBox.classList.remove('hidden');\
+                \}\
+            \});\
+        \}\
+\
+        function getRedRatio() \{\
+            canvas.width = 50; canvas.height = 50;\
+            ctx.drawImage(video, 0, 0, 50, 50);\
+            const data = ctx.getImageData(0, 0, 50, 50).data;\
+            let rCount = 0;\
+            for (let i = 0; i < data.length; i += 4) \{\
+                if (data[i] > 160 && data[i+1] < 100 && data[i+2] < 100) rCount++;\
+            \}\
+            return rCount / 2500;\
+        \}\
+    </script>\
+</body>\
+</html>}
